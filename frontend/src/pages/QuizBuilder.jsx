@@ -185,7 +185,7 @@ export default function QuizBuilder({ edit }) {
         max_rank: maxRank,
         game_mode: gameMode,
         is_draft: isDraft,
-        visibility: creatorVerified ? visibility : "unlisted",
+        visibility: visibility,
         duration_seconds: duration,
         questions,
       };
@@ -385,27 +385,22 @@ export default function QuizBuilder({ edit }) {
                   <button
                     type="button"
                     onClick={() => setVisibility("public")}
-                    disabled={!creatorVerified}
                     className={`px-3 py-2 border text-left ${
-                      visibility === "public" && creatorVerified
+                      visibility === "public"
                         ? "border-[#ff6b00] bg-[#ff6b00]/10 text-[#ff6b00]"
-                        : creatorVerified
-                          ? "border-white/10 text-zinc-300 hover:border-white/30"
-                          : "border-white/5 text-zinc-600 cursor-not-allowed"
+                        : "border-white/10 text-zinc-300 hover:border-white/30"
                     }`}
                     data-testid="builder-visibility-public"
-                    title={creatorVerified ? "Show in Browse" : "Verify your creator profile to publish public quizzes"}
+                    title="Show in Browse"
                   >
                     <div className="font-display uppercase text-sm tracking-wider">Public</div>
-                    <div className="font-mono-rl text-[10px]">
-                      {creatorVerified ? "// SHOWS IN BROWSE" : "// REQUIRES GC1+ VERIFICATION"}
-                    </div>
+                    <div className="font-mono-rl text-[10px]">// SHOWS IN BROWSE</div>
                   </button>
                   <button
                     type="button"
                     onClick={() => setVisibility("unlisted")}
                     className={`px-3 py-2 border text-left ${
-                      visibility === "unlisted" || !creatorVerified
+                      visibility === "unlisted"
                         ? "border-[#007aff] bg-[#007aff]/10 text-[#007aff]"
                         : "border-white/10 text-zinc-300 hover:border-white/30"
                     }`}
@@ -415,11 +410,6 @@ export default function QuizBuilder({ edit }) {
                     <div className="font-mono-rl text-[10px]">// LINK-ONLY</div>
                   </button>
                 </div>
-                {!creatorVerified && (
-                  <div className="font-mono-rl text-[10px] text-zinc-500 mt-2">
-                    // <Link to="/creator/verify" className="text-[#ff6b00] hover:underline" data-testid="builder-verify-link">VERIFY YOUR CREATOR PROFILE →</Link> TO PUBLISH PUBLIC QUIZZES
-                  </div>
-                )}
               </div>
 
               {shareToken && (

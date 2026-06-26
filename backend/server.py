@@ -580,12 +580,10 @@ async def create_quiz(payload: QuizCreate, user=Depends(get_current_user)):
     video_id = extract_youtube_id(payload.youtube_url)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL")
-    # Enforce: only verified creators can publish public quizzes
+    # Verification gating temporarily disabled — all quizzes can be public
     profile = await db.creator_profiles.find_one({"user_id": user["id"]})
     is_verified = bool(profile and profile.get("verified"))
     payload_data = payload.model_dump()
-    if payload_data.get("visibility") == "public" and not is_verified:
-        payload_data["visibility"] = "unlisted"
     quiz = Quiz(
         **payload_data,
         video_id=video_id,
@@ -638,13 +636,11 @@ async def list_quizzes(
         if not include_drafts:
             query["$or"] = [{"is_draft": {"$ne": True}}, {"is_draft": {"$exists": False}}]
     else:
-        # Public browse: only public + non-draft + verified creator
+        # Public browse: public + non-draft (verified-creator gating disabled for now)
         query["$and"] = [
             {"$or": [{"is_draft": {"$ne": True}}, {"is_draft": {"$exists": False}}]},
             {"$or": [{"visibility": "public"}, {"visibility": {"$exists": False}}]},
         ]
-        verified_ids = await db.creator_profiles.distinct("user_id", {"verified": True})
-        query["creator_id"] = {"$in": verified_ids}
     if q:
         query["title"] = {"$regex": re.escape(q), "$options": "i"}
     if creator:

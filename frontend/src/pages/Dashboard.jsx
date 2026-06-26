@@ -213,7 +213,7 @@ export default function Dashboard() {
         </div>
 
         {/* VERIFICATION CTA */}
-        {creatorProfile && !creatorProfile.verified && (
+        {false && creatorProfile && !creatorProfile.verified && (
           <div
             className={`hud-clip border mb-6 p-4 sm:p-5 flex items-start gap-3 ${
               creatorProfile.verification_status === "pending"
