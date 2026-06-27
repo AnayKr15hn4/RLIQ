@@ -1088,6 +1088,28 @@ async def admin_reject_verification(
 
 app.include_router(api_router)
 
+# One-time cleanup: remove Rick Astley placeholder quizzes left over from testing.
+# Safe to remove after first prod boot — but harmless to leave (idempotent).
+@app.on_event("startup")
+async def _cleanup_rickroll_quizzes():
+    try:
+        rick_video_ids = ["dQw4w9WgXcQ"]
+        bad = await db.quizzes.find(
+            {"video_id": {"$in": rick_video_ids}}, {"id": 1}
+        ).to_list(50)
+        bad_ids = [b["id"] for b in bad]
+        if bad_ids:
+            await db.quizzes.delete_many({"id": {"$in": bad_ids}})
+            await db.quiz_attempts.delete_many({"quiz_id": {"$in": bad_ids}})
+            await db.favorites.delete_many(
+                {"type": "quiz", "target_id": {"$in": bad_ids}}
+            )
+            logging.getLogger(__name__).info(
+                "Removed %d Rick Astley placeholder quizzes", len(bad_ids)
+            )
+    except Exception as e:
+        logging.getLogger(__name__).warning("Rickroll cleanup skipped: %s", e)
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
