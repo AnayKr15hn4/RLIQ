@@ -35,6 +35,18 @@ ADMIN_EMAILS = {
     if e.strip()
 }
 
+# Allowlist: only these emails can publish PUBLIC quizzes (others are forced unlisted).
+PUBLIC_CREATOR_EMAILS = {
+    e.strip().lower()
+    for e in os.environ.get('PUBLIC_CREATOR_EMAILS', 'iamanaykrishna@gmail.com').split(',')
+    if e.strip()
+}
+
+
+def _can_publish_public(user: Dict[str, Any]) -> bool:
+    email = (user.get("email") or "").lower()
+    return email in PUBLIC_CREATOR_EMAILS
+
 OTP_TTL_SECONDS = 600        # 10 minutes
 OTP_MAX_ATTEMPTS = 5
 OTP_RESEND_COOLDOWN = 60     # seconds
@@ -572,6 +584,7 @@ async def me(user=Depends(get_current_user)):
         "id": user.get("id"),
         "email": user.get("email"),
         "display_name": user_display_name(user),
+        "can_publish_public": _can_publish_public(user),
     }
 
 
@@ -584,6 +597,9 @@ async def create_quiz(payload: QuizCreate, user=Depends(get_current_user)):
     profile = await db.creator_profiles.find_one({"user_id": user["id"]})
     is_verified = bool(profile and profile.get("verified"))
     payload_data = payload.model_dump()
+    # Email allowlist: only PUBLIC_CREATOR_EMAILS can publish public quizzes.
+    if payload_data.get("visibility") == "public" and not _can_publish_public(user):
+        payload_data["visibility"] = "unlisted"
     quiz = Quiz(
         **payload_data,
         video_id=video_id,
@@ -728,11 +744,9 @@ async def update_quiz(quiz_id: str, payload: QuizCreate, user=Depends(get_curren
     video_id = extract_youtube_id(payload.youtube_url)
     if not video_id:
         raise HTTPException(status_code=400, detail="Invalid YouTube URL")
-    # Enforce: only verified creators can keep visibility=public
-    profile = await db.creator_profiles.find_one({"user_id": user["id"]})
-    is_verified = bool(profile and profile.get("verified"))
+    # Enforce: only allowlisted creator emails can keep visibility=public
     update = payload.model_dump()
-    if update.get("visibility") == "public" and not is_verified:
+    if update.get("visibility") == "public" and not _can_publish_public(user):
         update["visibility"] = "unlisted"
     update["video_id"] = video_id
     await db.quizzes.update_one({"id": quiz_id}, {"$set": update})
