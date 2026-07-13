@@ -1,10 +1,11 @@
 /* eslint-disable */
 import React, { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams, Link } from "react-router-dom";
 import YouTube from "react-youtube";
 import Navbar from "@/components/Navbar";
 import LoadingRule from "@/components/LoadingRule";
 import { api, extractYouTubeId, formatTime } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
@@ -63,6 +64,10 @@ const uid = () => Math.random().toString(36).slice(2, 11);
 export default function QuizBuilder({ edit }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const PUBLIC_CREATOR_EMAILS = ["iamanaykrishna@gmail.com"];
+  const canPublishPublic = !!user?.email &&
+    PUBLIC_CREATOR_EMAILS.includes(user.email.toLowerCase());
   const [loading, setLoading] = useState(!!edit);
   const [saving, setSaving] = useState(false);
   const [title, setTitle] = useState("");
@@ -72,6 +77,9 @@ export default function QuizBuilder({ edit }) {
   const [maxRank, setMaxRank] = useState(8);
   const [gameMode, setGameMode] = useState("standard");
   const [isDraft, setIsDraft] = useState(false);
+  const [visibility, setVisibility] = useState("unlisted");
+  const [creatorVerified, setCreatorVerified] = useState(false);
+  const [shareToken, setShareToken] = useState(null);
   const [duration, setDuration] = useState(null);
   const [questions, setQuestions] = useState([]);
   const [editingIdx, setEditingIdx] = useState(null);
@@ -91,6 +99,10 @@ export default function QuizBuilder({ edit }) {
         setYoutubeUrl(data.youtube_url);
         setMinRank(data.min_rank ?? 1);
         setMaxRank(data.max_rank ?? 8);
+        setGameMode(data.game_mode ?? "standard");
+        setIsDraft(!!data.is_draft);
+        setVisibility(data.visibility ?? "public");
+        setShareToken(data.share_token ?? null);
         setDuration(data.duration_seconds ?? null);
         setQuestions(data.questions || []);
       } catch (e) {
@@ -101,6 +113,22 @@ export default function QuizBuilder({ edit }) {
       }
     })();
   }, [edit, id, navigate]);
+
+  // Default to "public" for the allowlisted creator, "unlisted" for everyone else
+  useEffect(() => {
+    if (!edit) setVisibility(canPublishPublic ? "public" : "unlisted");
+  }, [canPublishPublic, edit]);
+  useEffect(() => {
+    (async () => {
+      try {
+        const cli = await api();
+        const { data } = await cli.get(`/creator/me`);
+        setCreatorVerified(!!data.verified);
+      } catch {
+        setCreatorVerified(false);
+      }
+    })();
+  }, []);
 
   // Poll player time
   useEffect(() => {
@@ -165,15 +193,22 @@ export default function QuizBuilder({ edit }) {
         max_rank: maxRank,
         game_mode: gameMode,
         is_draft: isDraft,
+        visibility: canPublishPublic ? visibility : "unlisted",
         duration_seconds: duration,
         questions,
       };
       if (edit) {
-        await cli.put(`/quizzes/${id}`, payload);
+        const { data } = await cli.put(`/quizzes/${id}`, payload);
+        setShareToken(data.share_token);
         toast.success("Quiz updated");
       } else {
         const { data } = await cli.post(`/quizzes`, payload);
-        toast.success("Quiz created");
+        setShareToken(data.share_token);
+        if (data.visibility !== "public" && payload.visibility === "public") {
+          toast.success("Saved as Unlisted — verify your creator profile to make it Public.");
+        } else {
+          toast.success("Quiz created");
+        }
         navigate(`/dashboard`);
         return;
       }
@@ -351,6 +386,71 @@ export default function QuizBuilder({ edit }) {
                   </span>
                 )}
               </label>
+
+              <div>
+                <Label className="font-mono-rl text-[10px] tracking-widest text-zinc-400">VISIBILITY</Label>
+                <div className="grid grid-cols-2 gap-2 mt-1" data-testid="builder-visibility-group">
+                  <button
+                    type="button"
+                    onClick={() => canPublishPublic && setVisibility("public")}
+                    disabled={!canPublishPublic}
+                    className={`px-3 py-2 border text-left ${
+                      visibility === "public" && canPublishPublic
+                        ? "border-[#ff6b00] bg-[#ff6b00]/10 text-[#ff6b00]"
+                        : canPublishPublic
+                          ? "border-white/10 text-zinc-300 hover:border-white/30"
+                          : "border-white/5 text-zinc-600 cursor-not-allowed"
+                    }`}
+                    data-testid="builder-visibility-public"
+                    title={canPublishPublic ? "Show in Browse" : "Public publishing is restricted to the official RLIQ creator"}
+                  >
+                    <div className="font-display uppercase text-sm tracking-wider">Public</div>
+                    <div className="font-mono-rl text-[10px]">
+                      {canPublishPublic ? "// SHOWS IN BROWSE" : "// RESTRICTED"}
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setVisibility("unlisted")}
+                    className={`px-3 py-2 border text-left ${
+                      visibility === "unlisted" || !canPublishPublic
+                        ? "border-[#007aff] bg-[#007aff]/10 text-[#007aff]"
+                        : "border-white/10 text-zinc-300 hover:border-white/30"
+                    }`}
+                    data-testid="builder-visibility-unlisted"
+                  >
+                    <div className="font-display uppercase text-sm tracking-wider">Unlisted</div>
+                    <div className="font-mono-rl text-[10px]">// LINK-ONLY</div>
+                  </button>
+                </div>
+                {!canPublishPublic && (
+                  <div className="font-mono-rl text-[10px] text-zinc-500 mt-2">
+                    // PUBLIC BROWSE IS CURATED — YOUR QUIZ WILL BE UNLISTED AND SHAREABLE VIA LINK
+                  </div>
+                )}
+              </div>
+
+              {shareToken && (
+                <div className="border border-white/10 bg-zinc-950/60 px-3 py-2" data-testid="builder-share-link-block">
+                  <div className="font-mono-rl text-[10px] tracking-widest text-zinc-400 mb-1">SHARE LINK</div>
+                  <div className="flex items-center gap-2">
+                    <code className="text-xs text-[#007aff] flex-1 truncate" data-testid="builder-share-link-value">
+                      {window.location.origin}/q/{shareToken}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(`${window.location.origin}/q/${shareToken}`);
+                        toast.success("Copied");
+                      }}
+                      className="btn-ghost-volt hud-clip px-2 py-1 text-[10px]"
+                      data-testid="builder-share-link-copy"
+                    >
+                      COPY
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
