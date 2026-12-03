@@ -19,16 +19,33 @@ from datetime import datetime, timezone, timedelta
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+def _env(*names: str, default: Optional[str] = None) -> Optional[str]:
+    """First non-empty value among the given environment variable names."""
+    for name in names:
+        value = os.environ.get(name)
+        if value:
+            return value
+    return default
 
-SUPABASE_URL = os.environ['SUPABASE_URL']
-SUPABASE_ANON_KEY = os.environ['SUPABASE_ANON_KEY']
-SUPABASE_SERVICE_KEY = os.environ['SUPABASE_SERVICE_KEY']
-BREVO_API_KEY = os.environ['BREVO_API_KEY']
-BREVO_SENDER_EMAIL = os.environ['BREVO_SENDER_EMAIL']
-BREVO_SENDER_NAME = os.environ.get('BREVO_SENDER_NAME', 'RLIQ')
+
+# MONGODB_URI is the name Vercel's MongoDB Atlas integration sets.
+mongo_url = _env('MONGO_URL', 'MONGODB_URI')
+if not mongo_url:
+    raise RuntimeError("Set MONGO_URL (or MONGODB_URI) to a MongoDB connection string.")
+client = AsyncIOMotorClient(mongo_url)
+db = client[_env('DB_NAME', default='rliq')]
+
+# Fall back to the frontend's variables, which hold the same Supabase project values.
+SUPABASE_URL = _env('SUPABASE_URL', 'REACT_APP_SUPABASE_URL')
+SUPABASE_ANON_KEY = _env('SUPABASE_ANON_KEY', 'REACT_APP_SUPABASE_ANON_KEY')
+if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+    raise RuntimeError("Set SUPABASE_URL and SUPABASE_ANON_KEY (or their REACT_APP_ versions).")
+
+# Only the /auth/* email-code endpoints need these; everything else works without them.
+SUPABASE_SERVICE_KEY = _env('SUPABASE_SERVICE_KEY')
+BREVO_API_KEY = _env('BREVO_API_KEY')
+BREVO_SENDER_EMAIL = _env('BREVO_SENDER_EMAIL')
+BREVO_SENDER_NAME = _env('BREVO_SENDER_NAME', default='RLIQ')
 
 OTP_TTL_SECONDS = 600        # 10 minutes
 OTP_MAX_ATTEMPTS = 5
@@ -185,7 +202,25 @@ def _verify_code(code: str, code_hash: str) -> bool:
         return False
 
 
+def _require(*pairs) -> None:
+    """Fail the request with 503 if any of the given (name, value) settings is missing."""
+    missing = [name for name, value in pairs if not value]
+    if missing:
+        logger.error("Email sign-in is not configured; missing %s", ", ".join(missing))
+        raise HTTPException(
+            status_code=503,
+            detail="Email sign-in is not configured on this server yet.",
+        )
+
+
 async def _supa_admin(method: str, path: str, **kwargs) -> httpx.Response:
+    # Only the email-code auth flows call this, and they all send email too,
+    # so check the full email setup before touching any Supabase account.
+    _require(
+        ("SUPABASE_SERVICE_KEY", SUPABASE_SERVICE_KEY),
+        ("BREVO_API_KEY", BREVO_API_KEY),
+        ("BREVO_SENDER_EMAIL", BREVO_SENDER_EMAIL),
+    )
     headers = {
         "apikey": SUPABASE_SERVICE_KEY,
         "Authorization": f"Bearer {SUPABASE_SERVICE_KEY}",
@@ -211,6 +246,7 @@ async def _find_supa_user_by_email(email: str) -> Optional[Dict[str, Any]]:
 
 async def _send_otp_email(to_email: str, code: str, purpose: str) -> None:
     """Send OTP via Brevo transactional HTTPS API."""
+    _require(("BREVO_API_KEY", BREVO_API_KEY), ("BREVO_SENDER_EMAIL", BREVO_SENDER_EMAIL))
     is_signup = purpose == "signup"
     subject = "Verify your RLIQ account" if is_signup else "RLIQ password recovery code"
     headline = "Verify your email" if is_signup else "Reset your password"
