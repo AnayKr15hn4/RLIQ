@@ -1,0 +1,9 @@
+# Python packages for the Vercel API function (api/index.py -> backend/server.py).
+# backend/requirements.txt is the full dev list from Emergent; this is only what the server imports.
+fastapi==0.110.1
+motor>=3.3.1,<4
+python-dotenv>=1.0.1
+pydantic>=2.6.4
+email-validator>=2.2.0
+bcrypt==4.1.3
+httpx>=0.27

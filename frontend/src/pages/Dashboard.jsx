@@ -58,6 +58,15 @@ const rankLabel = (v) => RANKS.find((r) => r.v === v)?.l || "—";
 const rankColor = (v) => RANKS.find((r) => r.v === v)?.c || "#888";
 const modeLabel = (v) => GAME_MODES.find((g) => g.v === v)?.short || v?.toUpperCase();
 
+const asArray = (v) => (Array.isArray(v) ? v : []);
+
+const normalizeFavorites = (f) => ({
+  quiz_ids: asArray(f?.quiz_ids),
+  creator_ids: asArray(f?.creator_ids),
+  quizzes: asArray(f?.quizzes),
+  creators: asArray(f?.creators),
+});
+
 export default function Dashboard() {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
@@ -87,7 +96,7 @@ export default function Dashboard() {
     if (maxMinutes) params.set("max_duration", String(parseFloat(maxMinutes) * 60));
     if (selectedModes.length > 0) params.set("game_mode", selectedModes.join(","));
     const { data } = await publicApi.get(`/quizzes?${params.toString()}`);
-    setAllQuizzes(data);
+    setAllQuizzes(asArray(data));
   };
 
   const loadAll = async () => {
@@ -100,13 +109,14 @@ export default function Dashboard() {
         cli.get("/me/attempts"),
         cli.get("/me/favorites"),
       ]);
-      setMyQuizzes(m.data);
-      setStats(s.data);
-      setHistory(h.data);
-      setFavorites(f.data);
+      setMyQuizzes(asArray(m.data));
+      setStats(s.data && typeof s.data === "object" ? s.data : null);
+      setHistory(asArray(h.data));
+      setFavorites(normalizeFavorites(f.data));
       await fetchBrowse();
     } catch (e) {
-      toast.error("Failed to load dashboard");
+      console.error("Dashboard load failed:", e);
+      toast.error("Failed to load dashboard. The quiz server may be unavailable.");
     } finally {
       setLoading(false);
     }
@@ -145,7 +155,7 @@ export default function Dashboard() {
       if (isFav) await cli.delete(`/me/favorites/quizzes/${quizId}`);
       else await cli.post(`/me/favorites/quizzes/${quizId}`);
       const { data } = await cli.get(`/me/favorites`);
-      setFavorites(data);
+      setFavorites(normalizeFavorites(data));
       toast.success(isFav ? "Removed from favorites" : "Saved to favorites");
     } catch {
       toast.error("Couldn't update favorite");
@@ -159,7 +169,7 @@ export default function Dashboard() {
       if (isFav) await cli.delete(`/me/favorites/creators/${creatorId}`);
       else await cli.post(`/me/favorites/creators/${creatorId}`);
       const { data } = await cli.get(`/me/favorites`);
-      setFavorites(data);
+      setFavorites(normalizeFavorites(data));
     } catch {
       toast.error("Couldn't update favorite");
     }
